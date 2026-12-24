@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' wss: ws://127.0.0.1:*; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'self'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>AdamsRemote</title><meta name="description" content="See and control your own computers from a phone or browser.">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#152536">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="AdamsRemote"><meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="stylesheet" href="app.css"></head><body>
+<div id="home">
+<header><img src="icon.png" width="40" height="40" alt=""><h1>AdamsRemote</h1></header>
+<main>
+<section id="listwrap"><h2>Your computers</h2><ul id="list"></ul><button id="add" class="main">Add a computer</button></section>
+<form id="addform" hidden autocomplete="off"><h2>Add a computer</h2>
+<p>Open AdamsRemote on that computer. Scan its code, or tap <b>Show key</b> there and type the key here.</p>
+<button type="button" id="scan" class="main">Scan the code</button>
+<div id="cam" hidden><video id="camv" playsinline muted></video><button type="button" id="camx">Stop scanning</button></div>
+<label for="k">Access key</label><input id="k" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" maxlength="40">
+<label for="n">Name</label><input id="n" maxlength="40" placeholder="Home PC">
+<label class="chk"><input type="checkbox" id="rem" checked> Remember it on this device</label>
+<p id="err" role="alert"></p>
+<div class="row"><button type="submit" class="main">Save and connect</button><button type="button" id="cancel">Cancel</button></div></form>
+<p class="foot">Only connect to computers you own or have permission to use. For safety, don't use this while driving.</p>
+</main></div>
+
+<div id="sess" hidden>
+<div id="stage"><video id="v" playsinline autoplay muted></video><div id="cur" hidden></div></div>
+<div id="msg" role="status"><div><h2 id="mt"></h2><p id="mp"></p>
+<form id="pinf" hidden><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off"><button class="main">Unlock</button></form>
+<div class="row"><button id="retry" class="main" hidden>Try again</button><button id="back">Back</button></div></div></div>
+<div id="note" role="status"></div>
+<div id="menu" hidden>
+<div class="seg" role="group" aria-label="Touch style"><button id="mpad">Trackpad</button><button id="mtouch">Direct touch</button></div>
+<p id="mhelp"></p>
+<div id="scr"></div>
+<button id="paste">Send text to the computer</button><button id="copy">Get the computer's copied text</button><button id="filebtn">Send a file to the computer</button><button id="snd">Turn sound on</button><button id="fit">Reset zoom</button><button id="end" class="bad">Disconnect</button></div>
+<div id="keys" hidden><button data-m="17">Ctrl</button><button data-m="18">Alt</button><button data-m="16">Shift</button><button data-m="91">Win</button><button data-k="27">Esc</button><button data-k="9">Tab</button><button data-k="13">Enter</button><button data-k="46">Del</button><button data-k="37" aria-label="Left">←</button><button data-k="38" aria-label="Up">↑</button><button data-k="40" aria-label="Down">↓</button><button data-k="39" aria-label="Right">→</button><button data-q="copy" data-c="17,67">Copy</button><button data-q="paste" data-c="17,86">Paste</button><button data-q="undo" data-c="17,90">Undo</button><button data-q="switch" data-c="18,9">Switch app</button><button data-q="desk" data-c="91,68">Desktop</button><button data-q="task" data-c="17,16,27">Task Manager</button><button data-k="33">Page up</button><button data-k="34">Page down</button><button data-k="116">F5</button></div>
+<div id="bar"><button id="bkey" aria-pressed="false">Keyboard</button><button id="bright">Right-click</button><button id="bmenu" aria-expanded="false">Menu</button></div>
+<textarea id="ta" aria-label="Type to the computer" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+<input type="file" id="file" hidden>
+</div>
+<dialog id="dlg"><form method="dialog"><h2 id="dt"></h2><textarea id="dtext" rows="6"></textarea><div class="row"><button value="ok" class="main" id="dok"></button><button value="">Close</button></div></form></dialog>
+<script src="mqtt.js"></script><script src="link.js"></script><script src="app.js"></script></body></html>
