@@ -21,3 +21,5 @@ h1{font-size:20px;margin:0}h2{font-size:20px;margin:0 0 12px;line-height:1.25}
 #ta{position:absolute;left:0;bottom:60px;width:1px;height:1px;opacity:0;padding:0;border:0;font-size:16px;resize:none}
 dialog{border:0;border-radius:12px;padding:20px;width:min(480px,calc(100% - 32px));color:var(--ink)}dialog::backdrop{background:#0a1219aa}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+#get{margin-top:40px}#get p{margin:0;color:var(--mut)}.btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border:1px solid #8b9aa7;border-radius:8px;background:#fff;color:var(--ink);font-weight:600;text-decoration:none}

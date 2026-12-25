@@ -1,0 +1,15 @@
+name: Publish downloads
+on: { push: { branches: [release-upload] } }
+permissions: { contents: write }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cat win.part.* > AdamsRemote-Setup.exe; cat mac.part.* > AdamsRemote-Mac-Apple-chip.zip
+          sha256sum -c SHA256SUMS.txt
+          V=$(cat VERSION); gh release delete "v$V" -y --cleanup-tag 2>/dev/null || true
+          gh release create "v$V" AdamsRemote-Setup.exe AdamsRemote-Mac-Apple-chip.zip SHA256SUMS.txt --target main --title "AdamsRemote $V" --notes "AdamsRemote for Windows 10 and 11, and for Macs with an Apple chip on macOS 13 or newer."
+          git push origin --delete release-upload
