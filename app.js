@@ -2,17 +2,50 @@ if (top !== self) { document.documentElement.remove(); throw new Error('AdamsRem
 const $ = id => document.getElementById(id);
 const TESTRELAY = location.hostname === '127.0.0.1' ? new URLSearchParams(location.search).get('relay') : null;
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
-let pcs = store.get('ar.pcs', []), cur = null, ses = null, wake = null;
+let pcs = [], cur = null, ses = null, wake = null;
 const coarse = matchMedia('(pointer:coarse)').matches;
 const APPLE = /Mac|iPhone|iPad/.test(navigator.platform); let hostMac = false;
 let mode = store.get('ar.mode', 'pad');
+
+/* ---------- password lock ----------
+   Saved computers are encrypted with the password. It is never stored or sent, so it can't be recovered. */
+const Vault = {
+  key: null, meta: null, invite: null, last: Date.now(), wrong: 0, IDLE: 15 * 60000, ITER: 600000,
+  b(u) { return btoa(String.fromCharCode(...new Uint8Array(u))); }, u(s) { return Uint8Array.from(atob(s), c => c.charCodeAt(0)); },
+  async derive(pw, salt, iter) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw.normalize('NFKC')), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); },
+  queue: Promise.resolve(),
+  save() { const key = this.key, meta = this.meta, data = JSON.stringify(pcs); if (!key) return; return this.queue = this.queue.then(async () => { const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(data)); if (!store.set('ar.vault', { v: 1, ...meta, iv: this.b(iv), ct: this.b(ct) })) alert("This browser won't let the site remember computers. You'll need to add them again next time."); }); },
+  async create(pw) { const salt = crypto.getRandomValues(new Uint8Array(16)); this.key = await this.derive(pw, salt, this.ITER); this.meta = { salt: this.b(salt), iter: this.ITER }; pcs = store.get('ar.pcs', []); await this.save(); try { localStorage.removeItem('ar.pcs'); } catch {} },
+  async open(pw) { const v = store.get('ar.vault'), key = await this.derive(pw, this.u(v.salt), v.iter); const d = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this.u(v.iv) }, key, this.u(v.ct)); pcs = JSON.parse(new TextDecoder().decode(d)); this.key = key; this.meta = { salt: v.salt, iter: v.iter }; },
+  screen(msg = '') {
+    const isNew = !store.get('ar.vault'); form(false); $('listwrap').hidden = true; $('lockb').hidden = true; $('lock').hidden = false; $('list').replaceChildren(); $('k').value = $('n').value = '';
+    $('lt').textContent = isNew ? 'Create a password' : 'Enter your password'; $('lp').textContent = msg || (isNew ? 'It protects the computers you save on this device. Use at least 10 characters.' : 'Your computers stay hidden until you unlock this page.');
+    $('lw2').hidden = !isNew; $('l2').required = isNew; $('l1').autocomplete = isNew ? 'new-password' : 'current-password'; $('lgo').textContent = isNew ? 'Create password' : 'Unlock'; $('lforgot').hidden = isNew; $('l1').value = $('l2').value = ''; $('lerr').textContent = '';
+  },
+  start() { this.screen(); const mark = () => { this.last = Date.now(); }; for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { this.check(); mark(); }, true); setInterval(() => { if (ses) mark(); this.check(); }, 10000); document.addEventListener('visibilitychange', () => this.check()); addEventListener('storage', e => { if (e.key === 'ar.vault' && this.key) this.close('Something changed in another tab. Unlock again.'); }); },
+  check() { if (this.key && !ses && Date.now() - this.last > this.IDLE) this.close('Locked after 15 minutes without use.'); },
+  close(msg) { if (!$('sess').hidden) leave(); this.key = this.meta = null; pcs = []; cur = null; this.screen(msg); },
+  shown() { $('lock').hidden = true; $('listwrap').hidden = false; $('lockb').hidden = false; $('l1').value = $('l2').value = ''; this.last = Date.now(); this.wrong = 0; list(); if (this.invite) { fill(this.invite); this.invite = null; } },
+};
+$('lock').onsubmit = async e => {
+  e.preventDefault(); const pw = $('l1').value, isNew = !store.get('ar.vault'); $('lerr').textContent = '';
+  if (isNew && pw.length < 10) return $('lerr').textContent = 'Use at least 10 characters.';
+  if (isNew && (/^(.)\1+$/.test(pw) || /^(password|1234567890|qwertyuiop|adamsremote)/i.test(pw))) return $('lerr').textContent = 'That password is too easy to guess.';
+  if (isNew && pw !== $('l2').value) return $('lerr').textContent = "The two passwords don't match.";
+  $('lgo').disabled = true;
+  try { if (isNew) await Vault.create(pw); else { if (Vault.wrong >= 3) await new Promise(r => setTimeout(r, Math.min(30000, 1000 * 2 ** (Vault.wrong - 2)))); await Vault.open(pw); } Vault.shown(); }
+  catch { Vault.wrong++; $('l1').value = ''; $('lerr').textContent = "That password isn't right."; }
+  $('lgo').disabled = false;
+};
+$('lforgot').onclick = () => { if (!confirm('Nobody can recover this password. You can erase the saved computers on this device and add them again. Erase them now?')) return; try { localStorage.removeItem('ar.vault'); localStorage.removeItem('ar.pcs'); } catch {} Vault.wrong = 0; Vault.screen(); };
+$('lockb').onclick = () => Vault.close();
 
 /* ---------- home ---------- */
 function list() {
   $('list').replaceChildren(...(pcs.length ? pcs.map(p => {
     const li = document.createElement('li'), go = document.createElement('button'), rm = document.createElement('button');
     go.className = 'go'; go.textContent = p.name; go.onclick = () => connect(p);
-    rm.className = 'rm'; rm.textContent = 'Remove'; rm.onclick = () => { if (confirm('Remove ' + p.name + ' from this device?')) { pcs = pcs.filter(x => x !== p); store.set('ar.pcs', pcs); list(); } };
+    rm.className = 'rm'; rm.textContent = 'Remove'; rm.onclick = () => { if (confirm('Remove ' + p.name + ' from this device?')) { pcs = pcs.filter(x => x !== p); Vault.save(); list(); } };
     li.append(go, rm); return li;
   }) : [Object.assign(document.createElement('li'), { innerHTML: '<p>None yet. Install AdamsRemote on your computer, then add it here.</p>' })]));
 }
@@ -24,7 +57,7 @@ $('addform').onsubmit = e => {
   e.preventDefault(); const key = AR.format($('k').value);
   if (!AR.valid(key)) { $('err').textContent = 'That key isn\'t right. It has 25 letters and numbers, and never uses 0, 1, I or O.'; return; }
   const p = { key, name: $('n').value.trim() || 'My computer' };
-  if ($('rem').checked) { pcs = pcs.filter(x => x.key !== key); pcs.push(p); if (!store.set('ar.pcs', pcs)) alert("This browser won't let the site remember computers. You'll need to add it again next time."); }
+  if ($('rem').checked) { pcs = pcs.filter(x => x.key !== key); pcs.push(p); Vault.save(); }
   $('k').value = $('n').value = ''; form(false); list(); connect(p);
 };
 let cam = null;
@@ -50,7 +83,7 @@ const send = m => { if (ses?.ready && ses.ctl.readyState === 'open') ses.ctl.sen
 function show(t, p, o = {}) { $('msg').hidden = false; $('mt').textContent = t; $('mp').textContent = p; $('retry').hidden = !o.retry; $('pinf').hidden = !o.pin; if (o.pin) setTimeout(() => $('pin').focus(), 50); }
 let nt; function note(s) { $('note').textContent = s; $('note').className = 'on'; clearTimeout(nt); nt = setTimeout(() => $('note').className = '', 4000); }
 function close() { const s = ses; ses = null; if (!s) return; clearInterval(s.hello); clearTimeout(s.limit); clearTimeout(s.lost); clearInterval(s.ping); s.link?.close(); s.pc?.close(); $('v').srcObject = null; }
-const WHY = { ended: ['Disconnected', 'The session was ended on the computer.'], off: ['Remote access is off', 'Turn it on in AdamsRemote on the computer.'], declined: ['Not allowed', 'The connection was declined on the computer.'], newkey: ['The key changed', 'Remove this computer and add it again with its new key.'], timeout: ['Timed out', 'Try connecting again.'] };
+const WHY = { ended: ['Disconnected', 'The session was ended on the computer.'], off: ['Remote access is off', 'Turn it on in AdamsRemote on the computer.'], declined: ['Not allowed', 'The connection was declined on the computer.'], newkey: ['The key changed', 'Go back and connect again. If that fails, remove this computer and add it again.'], timeout: ['Timed out', 'Try connecting again.'] };
 
 function connect(p, quiet) {
   close(); cur = p; $('home').hidden = true; $('sess').hidden = false; menu(false); setKeys(false);
@@ -235,5 +268,6 @@ $('file').onchange = async e => {
 /* ---------- start ---------- */
 const vv = window.visualViewport; if (vv) { const fix = () => { $('sess').style.height = vv.height + 'px'; $('sess').style.top = vv.offsetTop + 'px'; $('sess').style.bottom = 'auto'; }; vv.onresize = vv.onscroll = fix; fix(); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ses?.ready) { v.play().catch(() => {}); navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {}); } });
-st.tabIndex = -1; setMode(mode); list();
-const inv = parse(location.hash); if (inv) { history.replaceState(null, '', location.pathname + location.search); if (AR.valid(inv.key)) fill(inv); }
+st.tabIndex = -1; setMode(mode); const HOSTED = !!window.AR_CONFIG?.url; $('listwrap').hidden = true;
+const inv = parse(location.hash); if (inv && !HOSTED) { history.replaceState(null, '', location.pathname + location.search); if (AR.valid(inv.key)) Vault.invite = inv; }
+if (!HOSTED) Vault.start();

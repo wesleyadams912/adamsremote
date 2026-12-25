@@ -24,18 +24,41 @@
     return { topic: 'adamsremote/v1/' + Array.from(t, x => x.toString(16).padStart(2, '0')).join(''), aes };
   }
 
+  // Our own connection server (Supabase Realtime), with the same small interface as the public relays.
+  class Own {
+    constructor(url, key) { this.h = {}; this.u = url.replace(/^http/, 'ws') + '/realtime/v1/websocket?vsn=1.0.0&apikey=' + encodeURIComponent(key); this.topics = new Map(); this.ref = 0; this.dial(); }
+    on(e, f) { this.h[e] = f; }
+    raw(topic, event, payload) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify({ topic, event, payload, ref: String(++this.ref), join_ref: '1' })); }
+    dial() {
+      if (this.over) return; const w = this.ws = new WebSocket(this.u);
+      w.onopen = () => { this.beat = setInterval(() => { if (this.waiting) return w.close(); this.waiting = true; this.raw('phoenix', 'heartbeat', {}); }, 25000); this.h.connect?.(); };
+      w.onmessage = e => {
+        const m = JSON.parse(e.data); if (m.topic === 'phoenix') { this.waiting = false; return; }
+        if (m.event === 'phx_reply') { const cb = this.topics.get(m.topic); if (cb && m.payload) { this.topics.set(m.topic, null); cb(m.payload.status === 'ok' ? null : new Error('refused')); } }
+        else if (m.event === 'broadcast' && typeof m.payload?.payload?.s === 'string') this.h.message?.(m.topic, m.payload.payload.s);
+        else if (m.event === 'phx_error' || m.event === 'phx_close') w.close();
+      };
+      w.onclose = () => { clearInterval(this.beat); this.waiting = false; this.h.close?.(); if (!this.over) setTimeout(() => this.dial(), 4000 + Math.random() * 3000); };
+    }
+    name(t) { return 'realtime:' + t.replace(/\//g, '-'); }
+    join(t, cb) { const n = this.name(t); this.topics.set(n, cb); this.raw(n, 'phx_join', { config: { broadcast: { ack: false, self: false }, presence: { key: '' }, private: false } }); }
+    subscribe(t, _, cb) { this.join(t, cb); }
+    publish(t, s) { const n = this.name(t); if (!this.topics.has(n)) this.join(t, () => {}); this.raw(n, 'broadcast', { type: 'broadcast', event: 'sig', payload: { s } }); }
+    end() { this.over = true; clearInterval(this.beat); this.ws.close(); }
+  }
+
   // role: 'pc' or 'view'. Messages from your own role are ignored.
   class Link {
     constructor({ key, role, onMessage, onState, relays }) {
       Object.assign(this, { key, role, onMessage, onState: onState || (() => {}) });
-      this.relays = relays || RELAYS; this.clients = []; this.seen = new Set(); this.closed = false;
+      this.own = root.AR_CONFIG?.url && (!relays || root.AR_TESTOWN) ? root.AR_CONFIG : null; this.relays = relays || RELAYS; this.clients = []; this.seen = new Set(); this.closed = false;
     }
     async open() {
       const d = await derive(this.key); if (this.closed) return;
       this.topic = d.topic; this.aes = d.aes;
       const other = this.role === 'pc' ? 'view' : 'pc';
-      for (const url of this.relays) {
-        const c = root.mqtt.connect(url, { clean: true, reconnectPeriod: 5000, connectTimeout: 10000, keepalive: 30, timerVariant: 'native', clientId: 'ar' + b64(crypto.getRandomValues(new Uint8Array(12))).replace(/\W/g, '') });
+      for (const url of [...(this.own ? [this.own] : []), ...this.relays]) {
+        const c = url.url ? new Own(url.url, url.key) : root.mqtt.connect(url, { clean: true, reconnectPeriod: 5000, connectTimeout: 10000, keepalive: 30, timerVariant: 'native', clientId: 'ar' + b64(crypto.getRandomValues(new Uint8Array(12))).replace(/\W/g, '') });
         c.ready = false;
         c.on('connect', () => c.subscribe(this.topic + '/' + other, { qos: 0 }, e => { c.ready = !e; this.state(); }));
         c.on('close', () => { c.ready = false; this.state(); });
@@ -68,5 +91,5 @@
     }
     close() { this.closed = true; for (const c of this.clients) c.end(true); this.clients = []; }
   }
-  root.AR = { Link, ICE, RELAYS, newKey, clean, format, valid };
+  root.AR = { Link, Own, ICE, RELAYS, newKey, clean, format, valid };
 })(typeof window !== 'undefined' ? window : globalThis);
