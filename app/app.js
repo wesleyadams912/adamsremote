@@ -114,17 +114,18 @@ function connect(p, quiet) {
     },
   });
   s.link.open(); s.hello = setInterval(() => s.link.send({ t: 'hello', sid: s.sid }), 3000);
-  s.limit = setTimeout(() => alive() && end("Can't reach " + p.name, s.link.count() ? "Check that it's on, awake and online, that AdamsRemote says Ready, and that its key hasn't changed." : "This device can't reach the internet, or the network blocks AdamsRemote."), 25000);
+  s.limit = setTimeout(() => alive() && end("Can't reach " + p.name, s.link.count() ? p.help ? 'Check the code with them. It works once and lasts 30 minutes.' : "Check that it's on, awake and online, that AdamsRemote says Ready, and that its key hasn't changed." : "This device can't reach the internet, or the network blocks AdamsRemote."), 25000);
 }
 function end(t, p) { close(); show(t, p, { retry: true }); }
-let retries = 0; function again() { if (retries++ < 5 && cur) connect(cur, true); else end('Connection lost', 'Check your internet, then try again.'); }
+let retries = 0; function again() { if (cur?.help) return end('The help session ended', 'Help codes work once. Ask for a new code to connect again.'); if (retries++ < 5 && cur) connect(cur, true); else end('Connection lost', 'Check your internet, then try again.'); }
 $('retry').onclick = () => { retries = 0; connect(cur); };
 function leave() { send({ t: 'bye' }); const s = ses; ses = null; setTimeout(() => { s?.link?.close(); s?.pc?.close(); }, 200); if (s) { clearInterval(s.hello); clearTimeout(s.limit); clearTimeout(s.lost); clearInterval(s.ping); } $('v').srcObject = null; $('sess').hidden = true; $('home').hidden = false; $('ta').blur(); wake?.release().catch(() => {}); wake = null; retries = 0; }
 $('back').onclick = $('end').onclick = leave;
 $('pinf').onsubmit = e => { e.preventDefault(); ses?.ctl?.send(JSON.stringify({ t: 'pin', pin: $('pin').value })); $('pin').value = ''; $('mp').textContent = 'Checking. If the computer asks for approval, someone needs to allow it there.'; };
 
 function onCtl(s, m) {
-  if (m.t === 'pin') show('Enter your PIN', m.wait ? `Too many wrong tries. Wait ${m.wait} minutes.` : m.bad ? "That PIN isn't right." : 'This computer asks for a PIN on every connection.', { pin: true });
+  if (m.t === 'wait') { clearTimeout(s.limit); show('Waiting for them to allow you', 'Ask them to press Allow on their computer.'); }
+  else if (m.t === 'pin') show('Enter your PIN', m.wait ? `Too many wrong tries. Wait ${m.wait} minutes.` : m.bad ? "That PIN isn't right." : 'This computer asks for a PIN on every connection.', { pin: true });
   else if (m.t === 'state') {
     s.ready = true; platform(m.platform === 'darwin'); retries = 0; clearTimeout(s.limit);
     if (!s.ping) s.ping = setInterval(() => send({ t: 'ping', n: Date.now() }), 10000);

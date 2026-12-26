@@ -10,16 +10,21 @@
 <main>
 <form id="auth" hidden><h2 id="at">Sign in</h2><p id="ap"></p>
 <div id="aew"><label for="ae">Email</label><input id="ae" type="email" autocomplete="username" required></div>
-<div id="apw"><label for="apass">Password</label><input id="apass" type="password" autocomplete="current-password"><p id="phint" hidden>Use at least 10 characters.</p></div>
+<div id="arw" hidden><label for="arc">Recovery code</label><input id="arc" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="30" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"><p>You got this code when you made your account.</p></div>
+<div id="apw"><label for="apass" id="apl">Password</label><input id="apass" type="password" autocomplete="current-password"><p id="phint" hidden>Use at least 10 characters.</p></div>
 <label class="chk" id="keepw"><input type="checkbox" id="keep"> <span>Keep me signed in on this device</span></label>
 <label class="chk" id="agree" hidden><input type="checkbox" id="aok"> <span>I agree to the <a href="../terms.html" target="_blank">terms</a> and <a href="../privacy.html" target="_blank">privacy policy</a></span></label>
 <p id="aerr" role="alert"></p><button class="main wide" id="ago">Sign in</button>
 <div class="row"><button type="button" class="link" id="aswap">Create an account</button><button type="button" class="link" id="aforgot">Forgot password</button></div></form>
-<section id="dash" hidden><h2>Your computers</h2><p id="dnote" role="status"></p><ul id="dlist"></ul>
+<section id="dash" hidden><h2>Your computers</h2><p id="dnote" role="status"></p>
+<div id="rec" hidden><h3>Save your recovery code</h3><p id="rect">It's the only way back in if you forget your password.</p><p id="recc" hidden></p><div class="row"><button class="main" id="recgo">Show my code</button><button id="reccopy" hidden>Copy</button><button id="recfile" hidden>Save as a file</button><button id="recok" hidden>I saved it</button></div></div>
+<ul id="dlist"></ul>
 <details id="addbox"><summary>Add a computer</summary><ol><li>On that computer, <a id="dl" href="../#download">download AdamsRemote</a> and open it.</li><li>Set a PIN when it asks.</li><li>Type the code it shows here.</li></ol>
 <form id="joinf"><label for="jc">Code from that computer</label><input id="jc" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="9" placeholder="ABCD-2345"><p id="jerr" role="alert"></p><button class="main wide">Add it to my account</button></form></details>
+<h2 class="gap">Help someone else</h2><p>Ask them to open AdamsRemote on their computer and press <b>Get a help code</b>. They don't need an account.</p>
+<form id="helpf"><label for="hc">Their help code</label><input id="hc" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="16" placeholder="ABCD-EFGH-JKLM"><p id="herr" role="alert"></p><button class="main wide">Connect</button></form>
 <h2 class="gap">Your plan</h2><div id="plan"><p id="pn"></p><p id="pd"></p><div id="pb" class="row"></div></div>
-<details id="acct"><summary>Account settings</summary><p id="who"></p><div class="row"><button id="chpw">Change password</button><button id="delacct" class="bad">Delete my account</button></div></details></section>
+<details id="acct"><summary>Account settings</summary><p id="who"></p><div class="row"><button id="chpw">Change password</button><button id="newrec">New recovery code</button><button id="delacct" class="bad">Delete my account</button></div><form id="redf"><label for="rc">Have a special code?</label><input id="rc" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="30"><p id="rerr" role="alert"></p><button>Use code</button></form></details></section>
 <form id="lock" hidden><h2 id="lt"></h2><p id="lp"></p><input type="text" autocomplete="username" value="AdamsRemote" hidden>
 <label for="l1">Password</label><input id="l1" type="password" required><div id="lw2" hidden><label for="l2">Type it again</label><input id="l2" type="password" autocomplete="new-password"></div>
 <p id="lerr" role="alert"></p><button class="main wide" id="lgo"></button><button type="button" class="link" id="lforgot" hidden>Forgot password</button></form>
