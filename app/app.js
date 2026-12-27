@@ -85,10 +85,11 @@ let nt; function note(s) { $('note').textContent = s; $('note').className = 'on'
 function close() { const s = ses; ses = null; if (!s) return; clearInterval(s.hello); clearTimeout(s.limit); clearTimeout(s.lost); clearInterval(s.ping); s.link?.close(); s.pc?.close(); $('v').srcObject = null; }
 const WHY = { ended: ['Disconnected', 'The session was ended on the computer.'], off: ['Remote access is off', 'Turn it on in AdamsRemote on the computer.'], declined: ['Not allowed', 'The connection was declined on the computer.'], newkey: ['The key changed', 'Go back and connect again. If that fails, remove this computer and add it again.'], timeout: ['Timed out', 'Try connecting again.'] };
 
+let lastPin = ''; // kept only while this session is open, so signing in to Windows doesn't ask for it again
 function connect(p, quiet) {
   close(); cur = p; $('home').hidden = true; $('sess').hidden = false; menu(false); setKeys(false);
   show(quiet ? 'Reconnecting' : 'Connecting to ' + p.name, 'This usually takes a few seconds.');
-  const s = ses = { sid: Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, '0')).join(''), queue: [], ready: false, tries: 0 };
+  const s = ses = { sid: Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, '0')).join(''), queue: [], ready: false, quiet, tries: 0 };
   const alive = () => ses === s;
   s.link = new AR.Link({
     key: p.key, role: 'view', relays: TESTRELAY ? [TESTRELAY] : undefined,
@@ -105,7 +106,7 @@ function connect(p, quiet) {
         c.onconnectionstatechange = () => {
           if (!alive()) return; clearTimeout(s.lost);
           if (c.connectionState === 'connected') clearTimeout(s.limit);
-          if (c.connectionState === 'failed') s.ready ? again() : end("Couldn't get through", 'The computer answered, but this network blocked the screen. Try other Wi-Fi or mobile data. If it keeps happening, the app there needs a relay server.');
+          if (c.connectionState === 'failed') s.ready || quiet ? again() : end("Couldn't get through", 'The computer answered, but this network blocked the screen. Try other Wi-Fi or mobile data. If it keeps happening, the app there needs a relay server.');
           if (c.connectionState === 'disconnected') { note('Weak connection'); s.lost = setTimeout(() => alive() && again(), 6000); }
         };
         await c.setRemoteDescription({ type: 'offer', sdp: m.sdp }); for (const i of s.queue) c.addIceCandidate(i).catch(() => {});
@@ -114,22 +115,23 @@ function connect(p, quiet) {
     },
   });
   s.link.open(); s.hello = setInterval(() => s.link.send({ t: 'hello', sid: s.sid }), 3000);
-  s.limit = setTimeout(() => alive() && end("Can't reach " + p.name, s.link.count() ? p.help ? 'Check the code with them. It works once and lasts 30 minutes.' : "Check that it's on, awake and online, that AdamsRemote says Ready, and that its key hasn't changed." : "This device can't reach the internet, or the network blocks AdamsRemote."), 25000);
+  s.limit = setTimeout(() => alive() && (quiet && retries < 8 ? again() : end("Can't reach " + p.name, s.link.count() ? p.help ? 'Check the code with them. It works once and lasts 30 minutes.' : "Check that it's on, awake and online, that AdamsRemote says Ready, and that its key hasn't changed." : "This device can't reach the internet, or the network blocks AdamsRemote.")), 25000);
 }
-function end(t, p) { close(); show(t, p, { retry: true }); }
-let retries = 0; function again() { if (cur?.help) return end('The help session ended', 'Help codes work once. Ask for a new code to connect again.'); if (retries++ < 5 && cur) connect(cur, true); else end('Connection lost', 'Check your internet, then try again.'); }
+function end(t, p) { lastPin = ''; close(); show(t, p, { retry: true }); }
+let retries = 0; function again() { if (cur?.help) return end('The help session ended', 'Help codes work once. Ask for a new code to connect again.'); if (retries++ < 8 && cur) connect(cur, true); else end('Connection lost', 'Check your internet, then try again.'); }
 $('retry').onclick = () => { retries = 0; connect(cur); };
-function leave() { send({ t: 'bye' }); const s = ses; ses = null; setTimeout(() => { s?.link?.close(); s?.pc?.close(); }, 200); if (s) { clearInterval(s.hello); clearTimeout(s.limit); clearTimeout(s.lost); clearInterval(s.ping); } $('v').srcObject = null; $('sess').hidden = true; $('home').hidden = false; $('ta').blur(); wake?.release().catch(() => {}); wake = null; retries = 0; }
+function leave() { send({ t: 'bye' }); const s = ses; ses = null; setTimeout(() => { s?.link?.close(); s?.pc?.close(); }, 200); if (s) { clearInterval(s.hello); clearTimeout(s.limit); clearTimeout(s.lost); clearInterval(s.ping); } $('v').srcObject = null; $('sess').hidden = true; $('home').hidden = false; $('ta').blur(); lastPin = ''; wake?.release().catch(() => {}); wake = null; retries = 0; }
 $('back').onclick = $('end').onclick = leave;
-$('pinf').onsubmit = e => { e.preventDefault(); ses?.ctl?.send(JSON.stringify({ t: 'pin', pin: $('pin').value })); $('pin').value = ''; $('mp').textContent = 'Checking. If the computer asks for approval, someone needs to allow it there.'; };
+$('pinf').onsubmit = e => { e.preventDefault(); lastPin = $('pin').value; ses?.ctl?.send(JSON.stringify({ t: 'pin', pin: lastPin })); $('pin').value = ''; $('mp').textContent = 'Checking. If the computer asks for approval, someone needs to allow it there.'; };
 
 function onCtl(s, m) {
   if (m.t === 'wait') { clearTimeout(s.limit); show('Waiting for them to allow you', 'Ask them to press Allow on their computer.'); }
+  else if (m.t === 'pin' && s.quiet && lastPin && !m.bad && !m.wait) { s.ctl.send(JSON.stringify({ t: 'pin', pin: lastPin })); s.quiet = false; }
   else if (m.t === 'pin') show('Enter your PIN', m.wait ? `Too many wrong tries. Wait ${m.wait} minutes.` : m.bad ? "That PIN isn't right." : 'This computer asks for a PIN on every connection.', { pin: true });
   else if (m.t === 'state') {
     s.ready = true; platform(m.platform === 'darwin'); retries = 0; clearTimeout(s.limit);
     if (!s.ping) s.ping = setInterval(() => send({ t: 'ping', n: Date.now() }), 10000);
-    if (m.locked) show('The computer is locked', "AdamsRemote can't show or type on a lock screen. Unlock it with Chrome Remote Desktop, and this screen comes back by itself."); else $('msg').hidden = true;
+    if (m.locked) show('The computer is locked', hostMac ? "AdamsRemote can't unlock a Mac yet. Unlock it there, and this screen comes back by itself." : "Turn on Work when locked in AdamsRemote on that computer to unlock it from here. Once it's unlocked, this screen comes back by itself."); else $('msg').hidden = true; if (m.signin && !s.signin) note('This is the Windows sign-in screen. Click it, then type your Windows PIN or password.'); s.signin = m.signin;
     $('scr').replaceChildren(...(m.displays.length > 1 ? m.displays.map(d => Object.assign(document.createElement('button'), { textContent: d.label, className: d.id === m.display ? 'on' : '', onclick: () => { send({ t: 'display', id: d.id }); menu(false); } })) : []));
     navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {}); layout();
   } else if (m.t === 'bye') { const w = WHY[m.why] || WHY.ended; end(...w); }
