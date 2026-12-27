@@ -44,12 +44,13 @@ if (HOSTED) (() => {
     $('auth').hidden = true; $('dash').hidden = false; $('out').hidden = false; $('who').textContent = user?.email || '';
     $('dlist').replaceChildren(...data.devices.map(d => {
       const go = el('button', { className: 'go', disabled: !d.active }, el('b', { textContent: d.name }), el('span', { className: d.active && d.online ? 'on' : '', textContent: !d.active ? 'Paused. Upgrade to use it again' : d.online ? 'Online' : 'Offline, last seen ' + ago(d.last_seen) }));
+      if (d.active) go.append(el('em', { textContent: 'Connect' }));
       go.onclick = () => connect({ key: d.key, name: d.name });
       const rm = el('button', { className: 'bad', textContent: 'Remove' }); rm.setAttribute('aria-label', 'Remove ' + d.name);
       rm.onclick = async () => { if (!confirm('Remove ' + d.name + '? Nobody can connect to it until you add it again.')) return; await sb.from('devices').delete().eq('id', d.id); load(); };
       return el('li', {}, go, rm);
     }));
-    if (!data.devices.length) { $('dlist').append(el('li', { textContent: 'None yet. Add your first one below.' })); $('addbox').open = true; }
+    if (!data.devices.length) { $('dlist').append(el('li', { textContent: 'None yet. Add your first one below.' })); $('addbox').open = true; } $('dhow').hidden = !data.devices.length;
     if (!recCode) recShow(!data.recovery);
     const [n, t] = PLANS[data.plan]; $('pn').textContent = n; $('pd').textContent = t + (data.cancels && data.period_end ? '. Ends ' + new Date(data.period_end).toLocaleDateString() : data.status === 'past_due' ? '. Your last payment failed. Update your card to keep it.' : '');
     const b = (label, a, main) => el('button', { textContent: label, className: main ? 'main' : '', onclick: ev => pay(ev.target, a) });
