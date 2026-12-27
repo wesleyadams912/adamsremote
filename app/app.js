@@ -97,16 +97,19 @@ function connect(p, quiet) {
     onMessage: async m => {
       if (!alive() || m.sid !== s.sid) return;
       if (m.t === 'busy') return end('The computer is busy', 'Three devices are already connected.');
-      if (m.t === 'offer' && !s.pc) {
+      if (m.t === 'ice') s.there = (s.there || new Set()).add(/ typ (\w+)/.exec(m.c?.candidate)?.[1] || '?');
+      if (m.t === 'offer' && !s.pc && !s.offered) {
+        s.offered = true;
         clearInterval(s.hello); show('Found ' + p.name, 'Setting up the screen.');
-        const c = s.pc = new RTCPeerConnection({ iceServers: TESTRELAY ? [] : AR.ICE }); const ms = new MediaStream();
+        const relay = window.RELAY ? await Promise.race([RELAY().catch(() => []), new Promise(r => setTimeout(r, 3000, []))]) : []; if (!alive()) return;
+        const c = s.pc = new RTCPeerConnection({ iceServers: TESTRELAY ? [] : [...AR.ICE, ...relay] }); const ms = new MediaStream();
         c.ontrack = e => { ms.addTrack(e.track); if (e.receiver.jitterBufferTarget !== undefined) e.receiver.jitterBufferTarget = 0; $('v').srcObject = ms; $('v').play().catch(() => {}); };
-        c.onicecandidate = e => e.candidate && s.link.send({ t: 'ice', sid: s.sid, c: e.candidate.toJSON() });
+        c.onicecandidate = e => { if (!e.candidate) return; s.here = (s.here || new Set()).add(e.candidate.type || '?'); s.link.send({ t: 'ice', sid: s.sid, c: e.candidate.toJSON() }); };
         c.ondatachannel = e => { if (e.channel.label === 'ctl') { s.ctl = e.channel; s.ctl.onmessage = x => alive() && onCtl(s, JSON.parse(x.data)); s.ctl.onclose = () => alive() && again(); } else { s.fch = e.channel; } };
         c.onconnectionstatechange = () => {
           if (!alive()) return; clearTimeout(s.lost);
           if (c.connectionState === 'connected') clearTimeout(s.limit);
-          if (c.connectionState === 'failed') s.ready || quiet ? again() : end("Couldn't get through", 'The computer answered, but this network blocked the screen. Try other Wi-Fi or mobile data. If it keeps happening, the app there needs a relay server.');
+          if (c.connectionState === 'failed') s.ready || (!p.help && ++blocked < 3) ? again() : end("Couldn't get through", 'The computer answered, but the two networks would not connect after three tries. Try again in a minute, or use other Wi-Fi or mobile data. (Phone: ' + [...s.here || ['none']].join(', ') + '. Computer: ' + [...s.there || ['none']].join(', ') + '.)');
           if (c.connectionState === 'disconnected') { note('Weak connection'); s.lost = setTimeout(() => alive() && again(), 6000); }
         };
         await c.setRemoteDescription({ type: 'offer', sdp: m.sdp }); for (const i of s.queue) c.addIceCandidate(i).catch(() => {});
@@ -117,9 +120,9 @@ function connect(p, quiet) {
   s.link.open(); s.hello = setInterval(() => s.link.send({ t: 'hello', sid: s.sid }), 3000);
   s.limit = setTimeout(() => alive() && (quiet && retries < 8 ? again() : end("Can't reach " + p.name, s.link.count() ? p.help ? 'Check the code with them. It works once and lasts 30 minutes.' : "Check that it's on, awake and online, that AdamsRemote says Ready, and that its key hasn't changed." : "This device can't reach the internet, or the network blocks AdamsRemote.")), 25000);
 }
-function end(t, p) { lastPin = ''; close(); show(t, p, { retry: true }); }
-let retries = 0; function again() { if (cur?.help) return end('The help session ended', 'Help codes work once. Ask for a new code to connect again.'); if (retries++ < 8 && cur) connect(cur, true); else end('Connection lost', 'Check your internet, then try again.'); }
-$('retry').onclick = () => { retries = 0; connect(cur); };
+function end(t, p) { lastPin = ''; blocked = 0; close(); show(t, p, { retry: true }); }
+let blocked = 0; let retries = 0; function again() { if (cur?.help) return end('The help session ended', 'Help codes work once. Ask for a new code to connect again.'); if (retries++ < 8 && cur) connect(cur, true); else end('Connection lost', 'Check your internet, then try again.'); }
+$('retry').onclick = () => { retries = blocked = 0; connect(cur); };
 function leave() { send({ t: 'bye' }); const s = ses; ses = null; setTimeout(() => { s?.link?.close(); s?.pc?.close(); }, 200); if (s) { clearInterval(s.hello); clearTimeout(s.limit); clearTimeout(s.lost); clearInterval(s.ping); } $('v').srcObject = null; $('sess').hidden = true; $('home').hidden = false; $('ta').blur(); lastPin = ''; wake?.release().catch(() => {}); wake = null; retries = 0; }
 $('back').onclick = $('end').onclick = leave;
 $('pinf').onsubmit = e => { e.preventDefault(); lastPin = $('pin').value; ses?.ctl?.send(JSON.stringify({ t: 'pin', pin: lastPin })); $('pin').value = ''; $('mp').textContent = 'Checking. If the computer asks for approval, someone needs to allow it there.'; };
@@ -129,7 +132,7 @@ function onCtl(s, m) {
   else if (m.t === 'pin' && s.quiet && lastPin && !m.bad && !m.wait) { s.ctl.send(JSON.stringify({ t: 'pin', pin: lastPin })); s.quiet = false; }
   else if (m.t === 'pin') show('Enter your PIN', m.wait ? `Too many wrong tries. Wait ${m.wait} minutes.` : m.bad ? "That PIN isn't right." : 'This computer asks for a PIN on every connection.', { pin: true });
   else if (m.t === 'state') {
-    s.ready = true; platform(m.platform === 'darwin'); retries = 0; clearTimeout(s.limit);
+    s.ready = true; platform(m.platform === 'darwin'); retries = blocked = 0; clearTimeout(s.limit);
     if (!s.ping) s.ping = setInterval(() => send({ t: 'ping', n: Date.now() }), 10000);
     if (m.locked) show('The computer is locked', hostMac ? "AdamsRemote can't unlock a Mac yet. Unlock it there, and this screen comes back by itself." : "Turn on Work when locked in AdamsRemote on that computer to unlock it from here. Once it's unlocked, this screen comes back by itself."); else $('msg').hidden = true; if (m.signin && !s.signin) note('This is the Windows sign-in screen. Click it, then type your Windows PIN or password.'); s.signin = m.signin;
     $('scr').replaceChildren(...(m.displays.length > 1 ? m.displays.map(d => Object.assign(document.createElement('button'), { textContent: d.label, className: d.id === m.display ? 'on' : '', onclick: () => { send({ t: 'display', id: d.id }); menu(false); } })) : []));

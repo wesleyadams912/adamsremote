@@ -55,7 +55,7 @@ if (HOSTED) (() => {
     const [n, t] = PLANS[data.plan]; $('pn').textContent = n; $('pd').textContent = t + (data.cancels && data.period_end ? '. Ends ' + new Date(data.period_end).toLocaleDateString() : data.status === 'past_due' ? '. Your last payment failed. Update your card to keep it.' : '');
     const b = (label, a, main) => el('button', { textContent: label, className: main ? 'main' : '', onclick: ev => pay(ev.target, a) });
     $('pb').replaceChildren(...(data.plan === 'owner' ? [] : !C.billing ? [el('p', { textContent: 'Bigger plans are coming soon.' })] : data.plan === 'free' ? [b('Get Pro, $7.99 a month', { action: 'checkout', plan: 'pro' }, 1), b('Get Business, $19.99 a month', { action: 'checkout', plan: 'business' })] : [b('Change plan or cancel', { action: 'portal' })]));
-    return data;
+    RELAY().catch(() => {}); return data;
   }
   // Recovery code: made here, shown once. The server keeps only a fingerprint of it.
   let recCode = ''; const recShow = (on, fresh) => { $('rec').hidden = !on; $('recc').hidden = !recCode; $('recc').textContent = recCode; $('recgo').hidden = !!recCode; $('reccopy').hidden = $('recfile').hidden = $('recok').hidden = !recCode; $('rect').textContent = recCode ? 'Keep it somewhere safe. It works once, and we can\'t show it again.' : fresh ? 'Your old code stops working when you make a new one.' : "It's the only way back in if you forget your password."; };
@@ -67,6 +67,8 @@ if (HOSTED) (() => {
   $('hc').oninput = e => { $('herr').textContent = ''; if (e.target.selectionStart === e.target.value.length) e.target.value = AR.clean(e.target.value).slice(0, 12).replace(/(.{4})(?=.)/g, '$1-'); };
   $('helpf').onsubmit = e => { e.preventDefault(); const c = AR.clean($('hc').value); $('herr').textContent = c.length === 12 ? '' : 'The help code has 12 letters and numbers.'; if (c.length !== 12) return; $('hc').value = ''; connect({ key: c, name: 'their computer', help: true }); };
   async function fn(body) { const { data: { session } } = await sb.auth.getSession(); const r = await fetch(C.url + '/functions/v1/billing', { method: 'POST', headers: { apikey: C.key, authorization: 'Bearer ' + session?.access_token, 'content-type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }
+  // A relay pass, ready before Connect is pressed. Without one, direct connections still work.
+  let pass = null; window.RELAY = async () => { if (pass && Date.now() - pass.at < 3 * 3600000) return pass.ice; const { data: { session } } = await sb.auth.getSession(); if (!session) return []; const r = await fetch(C.url + '/functions/v1/relay', { method: 'POST', headers: { apikey: C.key, authorization: 'Bearer ' + session.access_token }, signal: AbortSignal.timeout(5000) }); if (!r.ok) return []; const ice = (await r.json()).iceServers || []; if (ice.length) pass = { ice, at: Date.now() }; return ice; };
   async function pay(btn, a) { btn.disabled = true; try { location.href = (await fn(a)).url; } catch (e) { say(e.message); btn.disabled = false; } }
 
   $('jc').oninput = e => { if (e.target.selectionStart === e.target.value.length) e.target.value = AR.clean(e.target.value).slice(0, 8).replace(/(.{4})(?=.)/, '$1-'); };
