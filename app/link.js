@@ -26,15 +26,16 @@
 
   // Our own connection server (Supabase Realtime), with the same small interface as the public relays.
   class Own {
-    constructor(url, key) { this.h = {}; this.u = url.replace(/^http/, 'ws') + '/realtime/v1/websocket?vsn=1.0.0&apikey=' + encodeURIComponent(key); this.topics = new Map(); this.ref = 0; this.dial(); }
+    constructor(url, key) { this.h = {}; this.u = url.replace(/^http/, 'ws') + '/realtime/v1/websocket?vsn=1.0.0&apikey=' + encodeURIComponent(key); this.topics = new Map(); this.wait = new Map(); this.ref = 0; this.dial(); }
     on(e, f) { this.h[e] = f; }
     raw(topic, event, payload) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify({ topic, event, payload, ref: String(++this.ref), join_ref: '1' })); }
     dial() {
       if (this.over) return; const w = this.ws = new WebSocket(this.u);
-      w.onopen = () => { this.beat = setInterval(() => { if (this.waiting) return w.close(); this.waiting = true; this.raw('phoenix', 'heartbeat', {}); }, 25000); this.h.connect?.(); };
+      // A new socket starts outside every topic. Forgetting that left a computer able to hear but not answer after a dropped connection.
+      w.onopen = () => { this.topics.clear(); this.wait.clear(); this.beat = setInterval(() => { if (this.waiting) return w.close(); this.waiting = true; this.raw('phoenix', 'heartbeat', {}); }, 25000); this.h.connect?.(); };
       w.onmessage = e => {
         const m = JSON.parse(e.data); if (m.topic === 'phoenix') { this.waiting = false; return; }
-        if (m.event === 'phx_reply') { const cb = this.topics.get(m.topic); if (cb && m.payload) { this.topics.set(m.topic, null); cb(m.payload.status === 'ok' ? null : new Error('refused')); } }
+        if (m.event === 'phx_reply') { const cb = this.topics.get(m.topic); if (cb && m.payload) { const ok = m.payload.status === 'ok'; this.topics.set(m.topic, null); cb(ok ? null : new Error('refused')); const q = this.wait.get(m.topic); this.wait.delete(m.topic); if (ok) for (const s of q || []) this.cast(m.topic, s); } }
         else if (m.event === 'broadcast' && typeof m.payload?.payload?.s === 'string') this.h.message?.(m.topic, m.payload.payload.s);
         else if (m.event === 'phx_error' || m.event === 'phx_close') w.close();
       };
@@ -43,7 +44,9 @@
     name(t) { return 'realtime:' + t.replace(/\//g, '-'); }
     join(t, cb) { const n = this.name(t); this.topics.set(n, cb); this.raw(n, 'phx_join', { config: { broadcast: { ack: false, self: false }, presence: { key: '' }, private: false } }); }
     subscribe(t, _, cb) { this.join(t, cb); }
-    publish(t, s) { const n = this.name(t); if (!this.topics.has(n)) this.join(t, () => {}); this.raw(n, 'broadcast', { type: 'broadcast', event: 'sig', payload: { s } }); }
+    cast(n, s) { this.raw(n, 'broadcast', { type: 'broadcast', event: 'sig', payload: { s } }); }
+    // Anything sent before the server lets us in waits its turn.
+    publish(t, s) { const n = this.name(t); if (!this.topics.has(n)) { this.wait.set(n, []); this.join(t, () => {}); } const q = this.wait.get(n); if (q) q.length < 200 && q.push(s); else this.cast(n, s); }
     end() { this.over = true; clearInterval(this.beat); this.ws.close(); }
   }
 

@@ -89,7 +89,8 @@ let lastPin = ''; // kept only while this session is open, so signing in to Wind
 function connect(p, quiet) {
   close(); cur = p; $('home').hidden = true; $('sess').hidden = false; menu(false); setKeys(false);
   show(quiet ? 'Reconnecting' : 'Connecting to ' + p.name, 'This usually takes a few seconds.');
-  const s = ses = { sid: Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, '0')).join(''), queue: [], ready: false, quiet, tries: 0 };
+  const newSid = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, '0')).join('');
+  const s = ses = { sid: newSid(), queue: [], ready: false, quiet, tries: 0 };
   const alive = () => ses === s;
   s.link = new AR.Link({
     key: p.key, role: 'view', relays: TESTRELAY ? [TESTRELAY] : undefined,
@@ -117,7 +118,12 @@ function connect(p, quiet) {
       } else if (m.t === 'ice') s.pc?.remoteDescription ? s.pc.addIceCandidate(m.c).catch(() => {}) : s.queue.push(m.c);
     },
   });
-  s.link.open(); s.hello = setInterval(() => s.link.send({ t: 'hello', sid: s.sid }), 3000);
+  s.link.open(); let asks = 0;
+  s.hello = setInterval(() => {
+    // Version 2.3.0 and older answer each session number once. If that answer got lost, ask under a new number.
+    if (++asks === 2 && !p.help && !s.pc) { s.sid = newSid(); s.queue = []; }
+    s.link.send({ t: 'hello', sid: s.sid });
+  }, 2500);
   s.limit = setTimeout(() => alive() && (quiet && retries < 8 ? again() : end("Can't reach " + p.name, s.link.count() ? p.help ? 'Check the code with them. It works once and lasts 30 minutes.' : "Check that it's on, awake and online, that AdamsRemote says Ready, and that its key hasn't changed." : "This device can't reach the internet, or the network blocks AdamsRemote.")), 25000);
 }
 function end(t, p) { lastPin = ''; blocked = 0; close(); show(t, p, { retry: true }); }
